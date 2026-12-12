@@ -8,7 +8,7 @@ You have found the easiest way to install & manage WireGuard on any Linux host!
 
 ## Features
 
-* All-in-one: AmneziaWG 2.0 + Web UI.
+* All-in-one: AmneziaWG 1.x, 2.0, and 3.1 + Web UI.
 * Easy installation, simple to use.
 * List, create, edit, delete, enable & disable clients.
 * Show a client's QR code.
@@ -62,6 +62,9 @@ To automatically install & run wg-easy, simply run:
   -e PASSWORD_HASH=<🚨YOUR_ADMIN_PASSWORD_HASH> \
   -e PORT=51821 \
   -e WG_PORT=51820 \
+  -e AWG_PROTOCOL_VERSION=3 \
+  -e RANDOM_TRAILERS=1 \
+  -e DISABLE_COOKIES=1 \
   -v ~/.amnezia-wg-easy:/etc/amnezia/amneziawg/ \
   -p 51820:51820/udp \
   -p 51821:51821/tcp \
@@ -78,6 +81,11 @@ To automatically install & run wg-easy, simply run:
 >
 > 💡 Replace `YOUR_ADMIN_PASSWORD_HASH` with a bcrypt password hash to log in on the Web UI.
 > See [How_to_generate_an_bcrypt_hash.md](./How_to_generate_an_bcrypt_hash.md) for know how generate the hash.
+
+The run examples and supplied `.env` enable AmneziaWG 3.1 with random trailers
+and disabled cookie replies. **Disabling cookies also disables the built-in
+handshake-flood protection under load.** See the [3.1 option details below](#amneziawg-31-options).
+Docker Compose reads these settings from `.env` through `env_file`.
 
 The Web UI will now be available on `http://0.0.0.0:51821`.
 
@@ -137,23 +145,26 @@ These options can be configured by setting environment variables using `-e KEY="
 ### AmneziaWG protocol version
 
 Set `AWG_PROTOCOL_VERSION` in `.env` (loaded by Docker Compose) or pass it with
-`docker run -e AWG_PROTOCOL_VERSION=3`:
+`docker run -e AWG_PROTOCOL_VERSION=3 -e RANDOM_TRAILERS=1 -e DISABLE_COOKIES=1 ...`:
 
 | Value | Protocol |
 | --- | --- |
 | `1` | AmneziaWG 1.x: `Jc`, `Jmin`, `Jmax`, `S1`, `S2`, `H1`–`H4` |
 | `2` | AmneziaWG 2.0: additionally `S3`, `S4`, `I1`–`I5` |
-| `3` | AmneziaWG 3.1: additionally header protection, content padding, and optional timing settings |
+| `3` | AmneziaWG 3.1: additionally header protection, content padding, optional timing settings, random trailers, and optional cookie disabling |
 
 Use `3`, not `3.1`. Other values, including an empty value, cause a startup error.
 When omitted, new installations use version `2` and existing installations keep
 their saved version, including legacy `wg0.json` files without `protocolVersion`.
 
-To switch an existing installation to 3.1, add this line to `.env` and recreate
+To switch an existing installation to 3.1 with the example settings, add these
+lines to `.env` and recreate
 the container with `docker compose up -d --force-recreate`:
 
 ```dotenv
 AWG_PROTOCOL_VERSION=3
+RANDOM_TRAILERS=1
+DISABLE_COOKIES=1
 ```
 
 An explicit version applies to existing configurations too. Client records,
@@ -180,13 +191,39 @@ override saved values on startup; otherwise saved values are retained.
 | `REJECT_AFTER_TIME` | Protocol default | Seconds, integer or range |
 | `KEEPALIVE_TIMEOUT` | Protocol default | Seconds, integer or range |
 | `MAX_HANDSHAKE_ATTEMPTS` | Protocol default | Count, integer or range |
-| `RANDOM_TRAILERS` | Protocol default | `0`, `1`, `off`, or `on` |
-| `DISABLE_COOKIES` | Protocol default | `0`, `1`, `off`, or `on` |
+| `RANDOM_TRAILERS` | `0` (examples explicitly set `1`) | `0`, `1`, `off`, or `on` |
+| `DISABLE_COOKIES` | `0` (examples explicitly set `1`) | `0`, `1`, `off`, or `on` |
+
+### AmneziaWG 3.1 options
+
+`RANDOM_TRAILERS=1` adds trailers of random length to vary packet sizes. It must
+be enabled on both ends for handshake packets. The application writes
+`RandomTrailers = 1` to the server configuration, downloaded client configurations,
+and QR codes. **Reimport configurations on all clients after changing this
+setting.** Clients must support AmneziaWG 3.1.
+
+Upstream recommends using the same value for `S1`–`S4` with random trailers to
+reduce the risk of misdetecting packet types; each value must be at least `12`
+when header protection is enabled. With the default `CONTENT_PADDING_ADDITION=0-64`,
+content padding takes priority for transport packets, so random trailers are
+added only to handshake packets.
+
+`DISABLE_COOKIES=1` disables WireGuard cookie replies, which can be used to
+fingerprint a server during active probing. These are protocol cookies, not
+browser cookies. **It also disables MAC2 checking and handshake rate limiting
+under load, removing the built-in protection against handshake flooding.**
+The application writes `DisableCookies = 1` to both server and exported client
+configurations. Use `DISABLE_COOKIES=0` to keep that protection enabled.
+
+Both settings are saved in `wg0.json`. Removing an ENV variable retains its saved
+value. To disable a setting, explicitly set `RANDOM_TRAILERS=0` or
+`DISABLE_COOKIES=0` and recreate the container. Neither option is required just
+to run AmneziaWG 3.1.
 
 Numeric values and range endpoints above are limited to `0`–`65535` by the
 bundled `amneziawg-tools`. `WG_PERSISTENT_KEEPALIVE` also accepts a range with
 version 3. The Dockerfile already pins 3.1-compatible tools and userspace engine.
-See the [upstream protocol documentation](https://github.com/amnezia-vpn/amneziawg-go/tree/v3.1.20260828#configuration)
+See the [upstream protocol documentation](https://github.com/amnezia-vpn/amneziawg-go/tree/v3.1.20261116#configuration)
 for parameter semantics.
 
 ## Updating

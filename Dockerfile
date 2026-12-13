@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 
-ARG NODE_IMAGE=node:24-alpine
+ARG NODE_MAJOR=26
+ARG NODE_IMAGE=node:${NODE_MAJOR}-alpine3.25
 ARG GO_IMAGE=golang:1.27-alpine
 ARG RUNTIME_IMAGE=alpine:3.25
 ARG AWG_TOOLS_VERSION=v3.1.20260812
@@ -34,15 +35,14 @@ RUN git clone --depth 1 --branch "${AWG_TOOLS_VERSION}" --single-branch https://
     && make -C amneziawg-go
 
 FROM ${RUNTIME_IMAGE} AS runtime
+ARG NODE_MAJOR
 
 RUN apk add --no-cache \
     bash \
-    dpkg \
     dumb-init \
     iproute2 \
     iptables \
-    nodejs \
-    npm
+    "nodejs~${NODE_MAJOR}"
 
 COPY --from=awg_builder /tools/amneziawg-go/amneziawg-go /usr/bin/amneziawg-go
 COPY --from=awg_builder /tools/amneziawg-tools/src/wg /usr/bin/wg
